@@ -1,0 +1,1261 @@
+<dashboard version="2" theme="dark">
+  <label>Finding Group Manager for Splunk</label>
+  <description>Keep finding groups and their findings in step: status, owner, disposition and urgency propagated to every included finding, intermediate findings shown and marked false positive in bulk, grouped originals hidden.</description>
+  <definition><![CDATA[
+{
+  "title": "Finding Group Manager for Splunk",
+  "description": "Keep finding groups and their findings in step: status, owner, disposition and urgency propagated to every included finding, intermediate findings shown and marked false positive in bulk, grouped originals hidden.",
+  "dataSources": {
+    "ds_24": {
+      "type": "ds.search",
+      "options": {
+        "query": "| `fgm_groups` | stats dc(group_id)",
+        "queryParameters": {
+          "earliest": "$tr.earliest$",
+          "latest": "$tr.latest$"
+        }
+      },
+      "name": "ds_24"
+    },
+    "ds_28": {
+      "type": "ds.search",
+      "options": {
+        "query": "| `fgm_grouped` | join type=left group_id [| `fgm_groups` | stats latest(status) as group_status by group_id] | where status!=group_status | stats count",
+        "queryParameters": {
+          "earliest": "$tr.earliest$",
+          "latest": "$tr.latest$"
+        }
+      },
+      "name": "ds_28"
+    },
+    "ds_32": {
+      "type": "ds.search",
+      "options": {
+        "query": "| `fgm_intermediate` | timechart span=1d count",
+        "queryParameters": {
+          "earliest": "$tr.earliest$",
+          "latest": "$tr.latest$"
+        }
+      },
+      "name": "ds_32"
+    },
+    "ds_36": {
+      "type": "ds.search",
+      "options": {
+        "query": "| `fgm_intermediate` | where verdict=\"false_positive\" | stats count",
+        "queryParameters": {
+          "earliest": "$tr.earliest$",
+          "latest": "$tr.latest$"
+        }
+      },
+      "name": "ds_36"
+    },
+    "ds_40": {
+      "type": "ds.search",
+      "options": {
+        "query": "| `fgm_grouped` | where status!=\"closed\" | stats count",
+        "queryParameters": {
+          "earliest": "$tr.earliest$",
+          "latest": "$tr.latest$"
+        }
+      },
+      "name": "ds_40"
+    },
+    "ds_44": {
+      "type": "ds.search",
+      "options": {
+        "query": "| `fgm_groups` | where status!=\"closed\" AND status!=\"resolved\" | stats dc(group_id)",
+        "queryParameters": {
+          "earliest": "$tr.earliest$",
+          "latest": "$tr.latest$"
+        }
+      },
+      "name": "ds_44"
+    },
+    "ds_46": {
+      "type": "ds.search",
+      "options": {
+        "query": "| `fgm_intermediate` | join type=left obj [| `fgm_groups` | stats latest(group_id) as group_id latest(status) as gstatus by obj] | where isnotnull(group_id) | eval detection=coalesce(source, \"risk\"), outofstep=if(gstatus=\"closed\" AND verdict=\"open\",1,0)\n| eval _chg=coalesce(0,0)\n| stats count as w sum(_chg) as cg max(outofstep) as os by group_id obj detection\n| sort - w | head 200\n| eval flag=if(os>0,1,0)\n| eval link=mvappend(group_id.\"~~\".obj.\"~~\".w.\"~~1~~2~~0~~0\", obj.\"~~\".detection.\"~~\".w.\"~~2~~3~~\".flag.\"~~\".cg)\n| mvexpand link | eval p=split(link,\"~~\")\n| eval source=mvindex(p,0), target=mvindex(p,1), weight=tonumber(mvindex(p,2)), source_tier=mvindex(p,3), target_tier=mvindex(p,4), flag=tonumber(mvindex(p,5)), chg=tonumber(mvindex(p,6))\n| stats sum(weight) as weight max(flag) as flag sum(chg) as chg by source target source_tier target_tier\n| eval source_icon=case(source_tier=\"1\", \"layers\", source_tier=\"2\", \"target\", source_tier=\"3\", \"flag\", true(), \"layers\"), target_icon=case(target_tier=\"1\", \"layers\", target_tier=\"2\", \"target\", target_tier=\"3\", \"flag\", true(), \"layers\")\n| eval source_tier=case(source_tier=\"1\", \"1 Groups\", source_tier=\"2\", \"2 Risk objects\", source_tier=\"3\", \"3 Detections\", true(), source_tier), target_tier=case(target_tier=\"1\", \"1 Groups\", target_tier=\"2\", \"2 Risk objects\", target_tier=\"3\", \"3 Detections\", true(), target_tier)",
+        "queryParameters": {
+          "earliest": "$tr.earliest$",
+          "latest": "$tr.latest$"
+        }
+      },
+      "name": "ds_46"
+    },
+    "ds_48": {
+      "type": "ds.search",
+      "options": {
+        "query": "| `fgm_grouped` | join type=left group_id [| `fgm_groups` | stats latest(status) as group_status by group_id]\n| stats count as value by group_status status\n| rename group_status as source, status as target\n| where isnotnull(source) AND isnotnull(target)\n| sort - value | head 60",
+        "queryParameters": {
+          "earliest": "$tr.earliest$",
+          "latest": "$tr.latest$"
+        }
+      },
+      "name": "ds_48"
+    },
+    "ds_50": {
+      "type": "ds.search",
+      "options": {
+        "query": "| `fgm_intermediate` | timechart span=1d count by verdict",
+        "queryParameters": {
+          "earliest": "$tr.earliest$",
+          "latest": "$tr.latest$"
+        }
+      },
+      "name": "ds_50"
+    },
+    "ds_52": {
+      "type": "ds.search",
+      "options": {
+        "query": "| `fgm_intermediate` | stats count by source | sort - count | head 10",
+        "queryParameters": {
+          "earliest": "$tr.earliest$",
+          "latest": "$tr.latest$"
+        }
+      },
+      "name": "ds_52"
+    },
+    "ds_54": {
+      "type": "ds.search",
+      "options": {
+        "query": "| `fgm_grouped` | stats count as findings values(status) as finding_statuses by group_id | join type=left group_id [| `fgm_groups` | stats latest(status) as status latest(owner) as owner latest(urgency) as urgency latest(obj) as obj by group_id] | eval result=if(mvcount(finding_statuses)>1 OR finding_statuses!=status,\"violation\",\"ok\") | table group_id obj status owner urgency findings finding_statuses result | search \"$node$\"",
+        "queryParameters": {
+          "earliest": "$tr.earliest$",
+          "latest": "$tr.latest$"
+        }
+      },
+      "name": "ds_54"
+    }
+  },
+  "visualizations": {
+    "viz_2": {
+      "type": "splunk.rectangle",
+      "options": {
+        "fillColor": "#EA580C",
+        "fillOpacity": 0.9,
+        "strokeColor": "#EA580C",
+        "rx": 8
+      },
+      "eventHandlers": [
+        {
+          "type": "drilldown.customUrl",
+          "options": {
+            "url": "/app/finding_group_manager_for_splunk/overview",
+            "newTab": false
+          }
+        }
+      ]
+    },
+    "viz_3": {
+      "type": "splunk.image",
+      "options": {
+        "src": "/static/app/finding_group_manager_for_splunk/icons/w_home.svg"
+      },
+      "eventHandlers": [
+        {
+          "type": "drilldown.customUrl",
+          "options": {
+            "url": "/app/finding_group_manager_for_splunk/overview",
+            "newTab": false
+          }
+        }
+      ]
+    },
+    "viz_4": {
+      "type": "splunk.markdown",
+      "options": {
+        "markdown": "[**Overview**](/app/finding_group_manager_for_splunk/overview)",
+        "fontColor": "#FFFFFF",
+        "fontSize": "small"
+      }
+    },
+    "viz_5": {
+      "type": "splunk.rectangle",
+      "options": {
+        "fillColor": "#171A20",
+        "fillOpacity": 1,
+        "strokeColor": "#2A2F38",
+        "rx": 8
+      },
+      "eventHandlers": [
+        {
+          "type": "drilldown.customUrl",
+          "options": {
+            "url": "/app/finding_group_manager_for_splunk/propagate",
+            "newTab": false
+          }
+        }
+      ]
+    },
+    "viz_6": {
+      "type": "splunk.image",
+      "options": {
+        "src": "/static/app/finding_group_manager_for_splunk/icons/relay.svg"
+      },
+      "eventHandlers": [
+        {
+          "type": "drilldown.customUrl",
+          "options": {
+            "url": "/app/finding_group_manager_for_splunk/propagate",
+            "newTab": false
+          }
+        }
+      ]
+    },
+    "viz_7": {
+      "type": "splunk.markdown",
+      "options": {
+        "markdown": "[**Propagate**](/app/finding_group_manager_for_splunk/propagate)",
+        "fontColor": "#C9CED6",
+        "fontSize": "small"
+      }
+    },
+    "viz_8": {
+      "type": "splunk.rectangle",
+      "options": {
+        "fillColor": "#171A20",
+        "fillOpacity": 1,
+        "strokeColor": "#2A2F38",
+        "rx": 8
+      },
+      "eventHandlers": [
+        {
+          "type": "drilldown.customUrl",
+          "options": {
+            "url": "/app/finding_group_manager_for_splunk/intermediate",
+            "newTab": false
+          }
+        }
+      ]
+    },
+    "viz_9": {
+      "type": "splunk.image",
+      "options": {
+        "src": "/static/app/finding_group_manager_for_splunk/icons/act.svg"
+      },
+      "eventHandlers": [
+        {
+          "type": "drilldown.customUrl",
+          "options": {
+            "url": "/app/finding_group_manager_for_splunk/intermediate",
+            "newTab": false
+          }
+        }
+      ]
+    },
+    "viz_10": {
+      "type": "splunk.markdown",
+      "options": {
+        "markdown": "[**Intermediate**](/app/finding_group_manager_for_splunk/intermediate)",
+        "fontColor": "#C9CED6",
+        "fontSize": "small"
+      }
+    },
+    "viz_11": {
+      "type": "splunk.rectangle",
+      "options": {
+        "fillColor": "#171A20",
+        "fillOpacity": 1,
+        "strokeColor": "#2A2F38",
+        "rx": 8
+      },
+      "eventHandlers": [
+        {
+          "type": "drilldown.customUrl",
+          "options": {
+            "url": "/app/finding_group_manager_for_splunk/hidden",
+            "newTab": false
+          }
+        }
+      ]
+    },
+    "viz_12": {
+      "type": "splunk.image",
+      "options": {
+        "src": "/static/app/finding_group_manager_for_splunk/icons/eye.svg"
+      },
+      "eventHandlers": [
+        {
+          "type": "drilldown.customUrl",
+          "options": {
+            "url": "/app/finding_group_manager_for_splunk/hidden",
+            "newTab": false
+          }
+        }
+      ]
+    },
+    "viz_13": {
+      "type": "splunk.markdown",
+      "options": {
+        "markdown": "[**Hidden**](/app/finding_group_manager_for_splunk/hidden)",
+        "fontColor": "#C9CED6",
+        "fontSize": "small"
+      }
+    },
+    "viz_14": {
+      "type": "splunk.rectangle",
+      "options": {
+        "fillColor": "#171A20",
+        "fillOpacity": 1,
+        "strokeColor": "#2A2F38",
+        "rx": 8
+      },
+      "eventHandlers": [
+        {
+          "type": "drilldown.customUrl",
+          "options": {
+            "url": "/app/finding_group_manager_for_splunk/guide",
+            "newTab": false
+          }
+        }
+      ]
+    },
+    "viz_15": {
+      "type": "splunk.image",
+      "options": {
+        "src": "/static/app/finding_group_manager_for_splunk/icons/book.svg"
+      },
+      "eventHandlers": [
+        {
+          "type": "drilldown.customUrl",
+          "options": {
+            "url": "/app/finding_group_manager_for_splunk/guide",
+            "newTab": false
+          }
+        }
+      ]
+    },
+    "viz_16": {
+      "type": "splunk.markdown",
+      "options": {
+        "markdown": "[**Guide**](/app/finding_group_manager_for_splunk/guide)",
+        "fontColor": "#C9CED6",
+        "fontSize": "small"
+      }
+    },
+    "viz_17": {
+      "type": "splunk.rectangle",
+      "options": {
+        "fillColor": "#171A20",
+        "strokeColor": "#EA580C",
+        "strokeOpacity": 0.6,
+        "rx": 10
+      }
+    },
+    "viz_18": {
+      "type": "splunk.image",
+      "options": {
+        "src": "/static/app/finding_group_manager_for_splunk/appIcon_2x.png",
+        "preserveAspectRatio": true
+      }
+    },
+    "viz_19": {
+      "type": "splunk.markdown",
+      "options": {
+        "markdown": "## Finding Group Manager for Splunk\nKeep finding groups and their findings in step: status, owner, disposition and urgency propagated to every included finding, intermediate findings shown and marked false positive in bulk, grouped originals hidden.",
+        "fontColor": "#E6E9EE",
+        "fontSize": "large"
+      }
+    },
+    "viz_20": {
+      "type": "splunk.markdown",
+      "options": {
+        "markdown": "**Propagate** group \u2192 findings\n\nDry run **ON** by default",
+        "fontColor": "#9AA3AF"
+      }
+    },
+    "viz_21": {
+      "type": "splunk.rectangle",
+      "options": {
+        "fillColor": "#171A20",
+        "strokeColor": "#2A2F38",
+        "rx": 10
+      }
+    },
+    "viz_22": {
+      "type": "splunk.image",
+      "options": {
+        "src": "/static/app/finding_group_manager_for_splunk/icons/layers.svg"
+      }
+    },
+    "viz_23": {
+      "type": "splunk.singlevalue",
+      "title": "Finding groups",
+      "dataSources": {
+        "primary": "ds_24"
+      },
+      "options": {
+        "backgroundColor": "transparent",
+        "majorColor": "#E6E9EE",
+        "unit": "",
+        "sparklineDisplay": "below",
+        "trendDisplay": "absolute",
+        "trendColor": "> trendValue | rangeValue(trendColors)",
+        "sparklineStrokeColor": "#EA580C"
+      },
+      "context": {
+        "trendColors": [
+          {
+            "to": 0,
+            "value": "#DC4E41"
+          },
+          {
+            "from": 0,
+            "value": "#53A051"
+          }
+        ]
+      }
+    },
+    "viz_25": {
+      "type": "splunk.rectangle",
+      "options": {
+        "fillColor": "#171A20",
+        "strokeColor": "#2A2F38",
+        "rx": 10
+      }
+    },
+    "viz_26": {
+      "type": "splunk.image",
+      "options": {
+        "src": "/static/app/finding_group_manager_for_splunk/icons/relay.svg"
+      }
+    },
+    "viz_27": {
+      "type": "splunk.singlevalue",
+      "title": "Out of step findings",
+      "dataSources": {
+        "primary": "ds_28"
+      },
+      "options": {
+        "backgroundColor": "transparent",
+        "majorColor": "#E6E9EE",
+        "unit": "",
+        "sparklineDisplay": "below",
+        "trendDisplay": "absolute",
+        "trendColor": "> trendValue | rangeValue(trendColors)",
+        "sparklineStrokeColor": "#EA580C"
+      },
+      "context": {
+        "trendColors": [
+          {
+            "to": 0,
+            "value": "#53A051"
+          },
+          {
+            "from": 0,
+            "value": "#DC4E41"
+          }
+        ]
+      }
+    },
+    "viz_29": {
+      "type": "splunk.rectangle",
+      "options": {
+        "fillColor": "#171A20",
+        "strokeColor": "#2A2F38",
+        "rx": 10
+      }
+    },
+    "viz_30": {
+      "type": "splunk.image",
+      "options": {
+        "src": "/static/app/finding_group_manager_for_splunk/icons/act.svg"
+      }
+    },
+    "viz_31": {
+      "type": "splunk.singlevalue",
+      "title": "Intermediate findings",
+      "dataSources": {
+        "primary": "ds_32"
+      },
+      "options": {
+        "backgroundColor": "transparent",
+        "majorColor": "#E6E9EE",
+        "unit": "",
+        "sparklineDisplay": "below",
+        "trendDisplay": "absolute",
+        "trendColor": "> trendValue | rangeValue(trendColors)",
+        "sparklineStrokeColor": "#EA580C"
+      },
+      "context": {
+        "trendColors": [
+          {
+            "to": 0,
+            "value": "#DC4E41"
+          },
+          {
+            "from": 0,
+            "value": "#53A051"
+          }
+        ]
+      }
+    },
+    "viz_33": {
+      "type": "splunk.rectangle",
+      "options": {
+        "fillColor": "#171A20",
+        "strokeColor": "#2A2F38",
+        "rx": 10
+      }
+    },
+    "viz_34": {
+      "type": "splunk.image",
+      "options": {
+        "src": "/static/app/finding_group_manager_for_splunk/icons/check.svg"
+      }
+    },
+    "viz_35": {
+      "type": "splunk.singlevalue",
+      "title": "Marked false positive",
+      "dataSources": {
+        "primary": "ds_36"
+      },
+      "options": {
+        "backgroundColor": "transparent",
+        "majorColor": "#E6E9EE",
+        "unit": "",
+        "sparklineDisplay": "below",
+        "trendDisplay": "absolute",
+        "trendColor": "> trendValue | rangeValue(trendColors)",
+        "sparklineStrokeColor": "#EA580C"
+      },
+      "context": {
+        "trendColors": [
+          {
+            "to": 0,
+            "value": "#DC4E41"
+          },
+          {
+            "from": 0,
+            "value": "#53A051"
+          }
+        ]
+      }
+    },
+    "viz_37": {
+      "type": "splunk.rectangle",
+      "options": {
+        "fillColor": "#171A20",
+        "strokeColor": "#2A2F38",
+        "rx": 10
+      }
+    },
+    "viz_38": {
+      "type": "splunk.image",
+      "options": {
+        "src": "/static/app/finding_group_manager_for_splunk/icons/eye.svg"
+      }
+    },
+    "viz_39": {
+      "type": "splunk.singlevalue",
+      "title": "Grouped findings hidden",
+      "dataSources": {
+        "primary": "ds_40"
+      },
+      "options": {
+        "backgroundColor": "transparent",
+        "majorColor": "#E6E9EE",
+        "unit": "",
+        "sparklineDisplay": "below",
+        "trendDisplay": "absolute",
+        "trendColor": "> trendValue | rangeValue(trendColors)",
+        "sparklineStrokeColor": "#EA580C"
+      },
+      "context": {
+        "trendColors": [
+          {
+            "to": 0,
+            "value": "#DC4E41"
+          },
+          {
+            "from": 0,
+            "value": "#53A051"
+          }
+        ]
+      }
+    },
+    "viz_41": {
+      "type": "splunk.rectangle",
+      "options": {
+        "fillColor": "#171A20",
+        "strokeColor": "#2A2F38",
+        "rx": 10
+      }
+    },
+    "viz_42": {
+      "type": "splunk.image",
+      "options": {
+        "src": "/static/app/finding_group_manager_for_splunk/icons/inbox.svg"
+      }
+    },
+    "viz_43": {
+      "type": "splunk.singlevalue",
+      "title": "Open groups",
+      "dataSources": {
+        "primary": "ds_44"
+      },
+      "options": {
+        "backgroundColor": "transparent",
+        "majorColor": "#E6E9EE",
+        "unit": "",
+        "sparklineDisplay": "below",
+        "trendDisplay": "absolute",
+        "trendColor": "> trendValue | rangeValue(trendColors)",
+        "sparklineStrokeColor": "#EA580C"
+      },
+      "context": {
+        "trendColors": [
+          {
+            "to": 0,
+            "value": "#53A051"
+          },
+          {
+            "from": 0,
+            "value": "#DC4E41"
+          }
+        ]
+      }
+    },
+    "viz_45": {
+      "type": "finding_group_manager_for_splunk.flowmap",
+      "title": "Finding groups \u2192 risk objects \u2192 detections (red: group closed but findings still open)",
+      "options": {
+        "backgroundColor": "#171A20"
+      },
+      "dataSources": {
+        "primary": "ds_46"
+      },
+      "eventHandlers": [
+        {
+          "type": "drilldown.setToken",
+          "options": {
+            "tokens": [
+              {
+                "token": "node",
+                "key": "row.source.value"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "viz_47": {
+      "type": "splunk.sankey",
+      "title": "Group status \u2192 included finding status",
+      "options": {
+        "backgroundColor": "#171A20",
+        "linkColor": "#EA580C"
+      },
+      "dataSources": {
+        "primary": "ds_48"
+      }
+    },
+    "viz_49": {
+      "type": "splunk.column",
+      "title": "Intermediate findings per day by verdict",
+      "options": {
+        "backgroundColor": "#171A20",
+        "stackMode": "stacked",
+        "seriesColorsByField": {
+          "critical": "#DC4E41",
+          "high": "#F1813F",
+          "medium": "#F8BE34",
+          "low": "#53A051",
+          "info": "#006D9C",
+          "informational": "#006D9C"
+        },
+        "legendDisplay": "bottom"
+      },
+      "dataSources": {
+        "primary": "ds_50"
+      }
+    },
+    "viz_51": {
+      "type": "splunk.bar",
+      "title": "Detections feeding groups",
+      "options": {
+        "backgroundColor": "#171A20",
+        "seriesColors": [
+          "#EA580C",
+          "#7AA2FF",
+          "#2DD4BF",
+          "#F59E0B",
+          "#F472B6",
+          "#A3E635",
+          "#FB923C",
+          "#A78BFA",
+          "#22D3EE"
+        ],
+        "legendDisplay": "bottom"
+      },
+      "dataSources": {
+        "primary": "ds_52"
+      }
+    },
+    "viz_53": {
+      "type": "splunk.table",
+      "title": "Groups and their included findings",
+      "options": {
+        "backgroundColor": "#171A20",
+        "count": 12,
+        "tableFormat": {
+          "rowBackgroundColors": "> table | seriesByIndex(0) | pick(tableAltRowBackgroundColorsByBackgroundColor)",
+          "headerBackgroundColor": "> backgroundColor | setColorChannel(tableHeaderBackgroundColorConfig)"
+        },
+        "columnFormat": {
+          "severity": {
+            "rowBackgroundColors": "> table | seriesByName(\"severity\") | matchValue(sevMap)"
+          },
+          "urgency": {
+            "rowBackgroundColors": "> table | seriesByName(\"urgency\") | matchValue(sevMap)"
+          },
+          "status": {
+            "rowBackgroundColors": "> table | seriesByName(\"status\") | matchValue(sevMap)"
+          },
+          "result": {
+            "rowBackgroundColors": "> table | seriesByName(\"result\") | matchValue(sevMap)"
+          }
+        }
+      },
+      "dataSources": {
+        "primary": "ds_54"
+      },
+      "context": {
+        "sevMap": [
+          {
+            "match": "critical",
+            "value": "#DC4E41"
+          },
+          {
+            "match": "high",
+            "value": "#F1813F"
+          },
+          {
+            "match": "medium",
+            "value": "#F8BE34"
+          },
+          {
+            "match": "low",
+            "value": "#53A051"
+          },
+          {
+            "match": "info",
+            "value": "#006D9C"
+          },
+          {
+            "match": "informational",
+            "value": "#006D9C"
+          },
+          {
+            "match": "ok",
+            "value": "#53A051"
+          },
+          {
+            "match": "violation",
+            "value": "#DC4E41"
+          },
+          {
+            "match": "dry run",
+            "value": "#006D9C"
+          },
+          {
+            "match": "applied",
+            "value": "#53A051"
+          },
+          {
+            "match": "error",
+            "value": "#DC4E41"
+          }
+        ]
+      }
+    },
+    "viz_55": {
+      "type": "splunk.markdown",
+      "title": "How it works",
+      "options": {
+        "backgroundColor": "#171A20",
+        "markdown": "1. **Map**: *Finding Groups - Map grouped findings* (every 10 minutes, read-only) links each group to the findings of the same risk object in its window.\n2. **Propagate**: *Propagate* copies status, owner, disposition and urgency of each group to its findings (`| fgprop op=propagate dryrun=true`).\n3. **Intermediate**: *Intermediate findings* shows the risk events behind a group; mark false positives in bulk.",
+        "fontColor": "#E6E9EE"
+      }
+    }
+  },
+  "inputs": {
+    "input_1": {
+      "type": "input.timerange",
+      "title": "Time range",
+      "options": {
+        "token": "tr",
+        "defaultValue": "-7d@d,now"
+      }
+    }
+  },
+  "defaults": {
+    "dataSources": {
+      "ds.search": {
+        "options": {
+          "queryParameters": {}
+        }
+      }
+    },
+    "tokens": {
+      "default": {
+        "node": {
+          "value": "*"
+        }
+      }
+    }
+  },
+  "layout": {
+    "type": "absolute",
+    "globalInputs": [
+      "input_1"
+    ],
+    "structure": [
+      {
+        "item": "viz_2",
+        "type": "block",
+        "position": {
+          "x": 10,
+          "y": 0,
+          "w": 200,
+          "h": 44
+        }
+      },
+      {
+        "item": "viz_3",
+        "type": "block",
+        "position": {
+          "x": 22,
+          "y": 10,
+          "w": 24,
+          "h": 24
+        }
+      },
+      {
+        "item": "viz_4",
+        "type": "block",
+        "position": {
+          "x": 52,
+          "y": 9,
+          "w": 152,
+          "h": 30
+        }
+      },
+      {
+        "item": "viz_5",
+        "type": "block",
+        "position": {
+          "x": 218,
+          "y": 0,
+          "w": 200,
+          "h": 44
+        }
+      },
+      {
+        "item": "viz_6",
+        "type": "block",
+        "position": {
+          "x": 230,
+          "y": 10,
+          "w": 24,
+          "h": 24
+        }
+      },
+      {
+        "item": "viz_7",
+        "type": "block",
+        "position": {
+          "x": 260,
+          "y": 9,
+          "w": 152,
+          "h": 30
+        }
+      },
+      {
+        "item": "viz_8",
+        "type": "block",
+        "position": {
+          "x": 426,
+          "y": 0,
+          "w": 200,
+          "h": 44
+        }
+      },
+      {
+        "item": "viz_9",
+        "type": "block",
+        "position": {
+          "x": 438,
+          "y": 10,
+          "w": 24,
+          "h": 24
+        }
+      },
+      {
+        "item": "viz_10",
+        "type": "block",
+        "position": {
+          "x": 468,
+          "y": 9,
+          "w": 152,
+          "h": 30
+        }
+      },
+      {
+        "item": "viz_11",
+        "type": "block",
+        "position": {
+          "x": 634,
+          "y": 0,
+          "w": 200,
+          "h": 44
+        }
+      },
+      {
+        "item": "viz_12",
+        "type": "block",
+        "position": {
+          "x": 646,
+          "y": 10,
+          "w": 24,
+          "h": 24
+        }
+      },
+      {
+        "item": "viz_13",
+        "type": "block",
+        "position": {
+          "x": 676,
+          "y": 9,
+          "w": 152,
+          "h": 30
+        }
+      },
+      {
+        "item": "viz_14",
+        "type": "block",
+        "position": {
+          "x": 842,
+          "y": 0,
+          "w": 200,
+          "h": 44
+        }
+      },
+      {
+        "item": "viz_15",
+        "type": "block",
+        "position": {
+          "x": 854,
+          "y": 10,
+          "w": 24,
+          "h": 24
+        }
+      },
+      {
+        "item": "viz_16",
+        "type": "block",
+        "position": {
+          "x": 884,
+          "y": 9,
+          "w": 152,
+          "h": 30
+        }
+      },
+      {
+        "item": "viz_17",
+        "type": "block",
+        "position": {
+          "x": 10,
+          "y": 56,
+          "w": 1420,
+          "h": 104
+        }
+      },
+      {
+        "item": "viz_18",
+        "type": "block",
+        "position": {
+          "x": 26,
+          "y": 72,
+          "w": 72,
+          "h": 72
+        }
+      },
+      {
+        "item": "viz_19",
+        "type": "block",
+        "position": {
+          "x": 112,
+          "y": 68,
+          "w": 980,
+          "h": 84
+        }
+      },
+      {
+        "item": "viz_20",
+        "type": "block",
+        "position": {
+          "x": 1100,
+          "y": 72,
+          "w": 320,
+          "h": 76
+        }
+      },
+      {
+        "item": "viz_21",
+        "type": "block",
+        "position": {
+          "x": 10,
+          "y": 174,
+          "w": 226,
+          "h": 128
+        }
+      },
+      {
+        "item": "viz_22",
+        "type": "block",
+        "position": {
+          "x": 22,
+          "y": 186,
+          "w": 24,
+          "h": 24
+        }
+      },
+      {
+        "item": "viz_23",
+        "type": "block",
+        "position": {
+          "x": 50,
+          "y": 178,
+          "w": 180,
+          "h": 120
+        }
+      },
+      {
+        "item": "viz_25",
+        "type": "block",
+        "position": {
+          "x": 248,
+          "y": 174,
+          "w": 226,
+          "h": 128
+        }
+      },
+      {
+        "item": "viz_26",
+        "type": "block",
+        "position": {
+          "x": 260,
+          "y": 186,
+          "w": 24,
+          "h": 24
+        }
+      },
+      {
+        "item": "viz_27",
+        "type": "block",
+        "position": {
+          "x": 288,
+          "y": 178,
+          "w": 180,
+          "h": 120
+        }
+      },
+      {
+        "item": "viz_29",
+        "type": "block",
+        "position": {
+          "x": 486,
+          "y": 174,
+          "w": 226,
+          "h": 128
+        }
+      },
+      {
+        "item": "viz_30",
+        "type": "block",
+        "position": {
+          "x": 498,
+          "y": 186,
+          "w": 24,
+          "h": 24
+        }
+      },
+      {
+        "item": "viz_31",
+        "type": "block",
+        "position": {
+          "x": 526,
+          "y": 178,
+          "w": 180,
+          "h": 120
+        }
+      },
+      {
+        "item": "viz_33",
+        "type": "block",
+        "position": {
+          "x": 724,
+          "y": 174,
+          "w": 226,
+          "h": 128
+        }
+      },
+      {
+        "item": "viz_34",
+        "type": "block",
+        "position": {
+          "x": 736,
+          "y": 186,
+          "w": 24,
+          "h": 24
+        }
+      },
+      {
+        "item": "viz_35",
+        "type": "block",
+        "position": {
+          "x": 764,
+          "y": 178,
+          "w": 180,
+          "h": 120
+        }
+      },
+      {
+        "item": "viz_37",
+        "type": "block",
+        "position": {
+          "x": 962,
+          "y": 174,
+          "w": 226,
+          "h": 128
+        }
+      },
+      {
+        "item": "viz_38",
+        "type": "block",
+        "position": {
+          "x": 974,
+          "y": 186,
+          "w": 24,
+          "h": 24
+        }
+      },
+      {
+        "item": "viz_39",
+        "type": "block",
+        "position": {
+          "x": 1002,
+          "y": 178,
+          "w": 180,
+          "h": 120
+        }
+      },
+      {
+        "item": "viz_41",
+        "type": "block",
+        "position": {
+          "x": 1200,
+          "y": 174,
+          "w": 226,
+          "h": 128
+        }
+      },
+      {
+        "item": "viz_42",
+        "type": "block",
+        "position": {
+          "x": 1212,
+          "y": 186,
+          "w": 24,
+          "h": 24
+        }
+      },
+      {
+        "item": "viz_43",
+        "type": "block",
+        "position": {
+          "x": 1240,
+          "y": 178,
+          "w": 180,
+          "h": 120
+        }
+      },
+      {
+        "item": "viz_45",
+        "type": "block",
+        "position": {
+          "x": 10,
+          "y": 316,
+          "w": 942,
+          "h": 480
+        }
+      },
+      {
+        "item": "viz_47",
+        "type": "block",
+        "position": {
+          "x": 964,
+          "y": 316,
+          "w": 465,
+          "h": 480
+        }
+      },
+      {
+        "item": "viz_49",
+        "type": "block",
+        "position": {
+          "x": 10,
+          "y": 810,
+          "w": 823,
+          "h": 300
+        }
+      },
+      {
+        "item": "viz_51",
+        "type": "block",
+        "position": {
+          "x": 845,
+          "y": 810,
+          "w": 584,
+          "h": 300
+        }
+      },
+      {
+        "item": "viz_53",
+        "type": "block",
+        "position": {
+          "x": 10,
+          "y": 1124,
+          "w": 1420,
+          "h": 380
+        }
+      },
+      {
+        "item": "viz_55",
+        "type": "block",
+        "position": {
+          "x": 10,
+          "y": 1518,
+          "w": 1420,
+          "h": 190
+        }
+      }
+    ],
+    "options": {
+      "width": 1440,
+      "height": 1742,
+      "display": "auto-scale",
+      "backgroundColor": "#0E1014",
+      "backgroundImage": {
+        "src": "/static/app/finding_group_manager_for_splunk/bg.svg",
+        "sizeType": "cover"
+      },
+      "submitButton": false
+    }
+  }
+}
+]]></definition>
+  <meta type="hiddenElements"><![CDATA[{"hideEdit": false, "hideOpenInSearch": false, "hideExport": false}]]></meta>
+</dashboard>

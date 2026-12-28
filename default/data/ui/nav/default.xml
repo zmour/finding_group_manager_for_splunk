@@ -1,0 +1,8 @@
+<nav search_view="search" color="#EA580C">
+  <view name="overview" default="true" />
+  <view name="propagate" />
+  <view name="intermediate" />
+  <view name="hidden" />
+  <view name="guide" />
+  <view name="search" />
+</nav>
